@@ -28,7 +28,10 @@ function countBlocks(views) {
 
 export default function DiagramViewer({ diagram, index }) {
   const [activeTab, setActiveTab] = useState('visual');
-  const views = useMemo(() => createDiagramViews(diagram), [diagram]);
+  const views = useMemo(
+    () => createDiagramViews(diagram).filter((view) => !['system', 'api-flow'].includes(view.id)),
+    [diagram]
+  );
   const parsed = parseMdmap(diagram.content);
   const title = diagram.title || parsed.fileName || `Diagram ${index + 1}`;
   const files = diagram.files?.length ? diagram.files.join(', ') : parsed.fileName;

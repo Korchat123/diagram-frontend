@@ -1,4 +1,5 @@
 import { allPaths, baseName, pathDetail, pickPaths, uniqueBy, wrapLabel } from './diagramData.js';
+import { useState } from 'react';
 
 function blockToText(block) {
   return [block.kind, block.text, block.body].filter(Boolean).join(' ');
@@ -192,6 +193,7 @@ function entityRows(entity) {
 }
 
 export default function ErDiagram({ diagram, parsed, activeView }) {
+  const [hoveredEntityId, setHoveredEntityId] = useState(null);
   const paths = allPaths(diagram, parsed);
   const modelPaths = pickPaths(paths, [/(^|\/)(models?|schemas?|entities|domain|modules?)(\/|$)/i, /\/modules\/[^/]+\/[A-Z][A-Za-z0-9]+\.js$/i, /\.(model|schema|entity)\.[cm]?[jt]sx?$/i], 6);
   const fallback = pickPaths(paths, [/\.[cm]?[jt]sx?$/i, /\.json$/i, /\.md$/i], 5);
@@ -203,6 +205,7 @@ export default function ErDiagram({ diagram, parsed, activeView }) {
   const rowHeight = 23;
   const rowGap = 96;
   const cardsPerRow = 3;
+  const modelPathByName = new Map((diagram.sourceFacts?.models || []).map((model) => [String(model.name).toLowerCase(), model.path]));
   const entityCards = entities.slice(0, 9).map((entity, index) => {
     const rows = entityRows(entity);
     const row = Math.floor(index / cardsPerRow);
@@ -212,6 +215,7 @@ export default function ErDiagram({ diagram, parsed, activeView }) {
       y: 104 + row * (180 + rowGap),
       height: Math.max(112, 58 + rows.length * rowHeight),
       rows,
+      sourcePath: entity.path || modelPathByName.get(String(entity.name).toLowerCase()) || entity.id,
     };
   });
   const rowCount = Math.max(1, Math.ceil(entityCards.length / cardsPerRow));
@@ -229,13 +233,50 @@ export default function ErDiagram({ diagram, parsed, activeView }) {
       })
       .filter(Boolean)
   ));
+  const relationshipLayouts = relations.map((relation, index) => {
+    const sameRow = Math.abs(relation.from.y - relation.to.y) < 20;
+    const forward = relation.to.x > relation.from.x;
+    const startX = sameRow ? (forward ? relation.from.x + cardWidth : relation.from.x) : relation.from.x + cardWidth / 2;
+    const startY = sameRow ? relation.from.y + relation.from.height / 2 : relation.from.y + relation.from.height;
+    const endX = sameRow ? (forward ? relation.to.x : relation.to.x + cardWidth) : relation.to.x + cardWidth / 2;
+    const endY = sameRow ? relation.to.y + relation.to.height / 2 : relation.to.y;
+    const midX = sameRow ? (startX + endX) / 2 : startX;
+    const midY = sameRow ? startY : Math.max(startY + 42, (startY + endY) / 2);
+    const labelText = wrapLabel(relation.label, 18);
+    const labelWidth = Math.max(46, labelText.length * 6 + 14);
+    return {
+      id: `${relation.from.id}-${relation.to.id}-${relation.label}-${index}`,
+      fromId: relation.from.id,
+      toId: relation.to.id,
+      path: sameRow
+        ? `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`
+        : `M ${startX} ${startY} V ${midY} H ${endX} V ${endY}`,
+      labelText,
+      labelWidth,
+      labelX: sameRow ? (forward ? startX + 10 : startX - labelWidth - 10) : startX + 8,
+      labelY: sameRow ? startY - 8 : startY + 20,
+    };
+  });
+  const hoveredEntity = entityCards.find((entity) => entity.id === hoveredEntityId);
+  const relatedEntityIds = new Set([hoveredEntityId]);
+  if (hoveredEntityId) {
+    relationshipLayouts.forEach((relationship) => {
+      if (relationship.fromId === hoveredEntityId) relatedEntityIds.add(relationship.toId);
+      if (relationship.toId === hoveredEntityId) relatedEntityIds.add(relationship.fromId);
+    });
+  }
 
   return (
-    <div className="overflow-auto rounded-lg border border-slate-200 bg-white">
+    <div className="relative overflow-auto rounded-lg border border-slate-200 bg-white">
+      {hoveredEntity?.sourcePath ? (
+        <div className="pointer-events-none sticky left-3 top-3 z-20 h-0 w-fit max-w-[calc(100%-1.5rem)]">
+          <div className="rounded-md border border-slate-300 bg-white/95 px-3 py-2 font-mono text-xs text-slate-800 shadow-md">{hoveredEntity.sourcePath}</div>
+        </div>
+      ) : null}
       <svg className="block min-w-full" viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label="er-diagram">
         <defs>
           <marker id="er-arrow" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4">
-            <path d="M0,0 L8,4 L0,8 Z" fill="#475569" />
+            <path d="M0,0 L8,4 L0,8 Z" fill="#0284c7" />
           </marker>
           <filter id="er-shadow" x="-10%" y="-14%" width="120%" height="132%">
             <feDropShadow dx="0" dy="4" stdDeviation="3" floodColor="#0f172a" floodOpacity="0.10" />
@@ -247,33 +288,28 @@ export default function ErDiagram({ diagram, parsed, activeView }) {
           {parsedSchemas.length ? 'Parsed from backend Mongoose schemas' : 'Schema files detected; field source was not included'}
         </text>
 
-        {relations.map((relation, index) => {
-          const sameRow = Math.abs(relation.from.y - relation.to.y) < 20;
-          const forward = relation.to.x > relation.from.x;
-          const startX = sameRow ? (forward ? relation.from.x + cardWidth : relation.from.x) : relation.from.x + cardWidth / 2;
-          const startY = sameRow ? relation.from.y + relation.from.height / 2 : relation.from.y + relation.from.height;
-          const endX = sameRow ? (forward ? relation.to.x : relation.to.x + cardWidth) : relation.to.x + cardWidth / 2;
-          const endY = sameRow ? relation.to.y + relation.to.height / 2 : relation.to.y;
-          const midX = sameRow ? (startX + endX) / 2 : startX;
-          const midY = sameRow ? startY : Math.max(startY + 42, (startY + endY) / 2);
-          const path = sameRow
-            ? `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`
-            : `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
-          const labelText = wrapLabel(relation.label, 18);
-          const labelWidth = Math.max(46, labelText.length * 6 + 14);
-          const labelX = sameRow ? (startX + endX - labelWidth) / 2 : (startX + endX - labelWidth) / 2;
-          const labelY = sameRow ? startY - 12 : midY - 8;
-          return (
-            <g key={`${relation.from.id}-${relation.to.id}-${relation.label}-${index}`}>
-              <path d={path} fill="none" markerEnd="url(#er-arrow)" stroke="#64748b" strokeWidth="1.8" />
-              <rect x={labelX} y={labelY - 12} width={labelWidth} height="18" rx="5" fill="#ffffff" stroke="#94a3b8" />
-              <text x={labelX + 7} y={labelY} className="fill-slate-800 text-[10px] font-semibold">{labelText}</text>
-            </g>
-          );
-        })}
+        {relationshipLayouts.map((relationship) => (
+          <path
+            key={relationship.id}
+            d={relationship.path}
+            fill="none"
+            markerEnd="url(#er-arrow)"
+            stroke="#0284c7"
+            strokeLinecap="square"
+            strokeLinejoin="round"
+            strokeWidth="2.2"
+            style={{ opacity: hoveredEntityId && relationship.fromId !== hoveredEntityId && relationship.toId !== hoveredEntityId ? 0.12 : 1, transition: 'opacity 160ms ease' }}
+          />
+        ))}
 
         {entityCards.map((entity) => (
-          <g key={entity.id}>
+          <g
+            key={entity.id}
+            onMouseEnter={() => setHoveredEntityId(entity.id)}
+            onMouseLeave={() => setHoveredEntityId(null)}
+            style={{ cursor: 'pointer', opacity: hoveredEntityId && !relatedEntityIds.has(entity.id) ? 0.18 : 1, transition: 'opacity 160ms ease' }}
+          >
+            <title>{entity.sourcePath}</title>
             <rect x={entity.x} y={entity.y} width={cardWidth} height={entity.height} rx="8" fill="#ffffff" stroke="#0284c7" strokeWidth="1.6" filter="url(#er-shadow)" />
             <rect x={entity.x} y={entity.y} width={cardWidth} height="38" rx="8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.6" />
             <text x={entity.x + 14} y={entity.y + 24} className="fill-slate-950 text-[13px] font-semibold">{wrapLabel(entity.name, 24)}</text>
@@ -284,6 +320,16 @@ export default function ErDiagram({ diagram, parsed, activeView }) {
                 <text x={entity.x + 134} y={entity.y + 63 + rowIndex * rowHeight} className="fill-slate-500 text-[10px]">{wrapLabel(field.type, 14)}</text>
               </g>
             ))}
+          </g>
+        ))}
+
+        {relationshipLayouts.map((relationship) => (
+          <g
+            key={`${relationship.id}-label`}
+            style={{ opacity: hoveredEntityId && relationship.fromId !== hoveredEntityId && relationship.toId !== hoveredEntityId ? 0.12 : 1, transition: 'opacity 160ms ease' }}
+          >
+            <rect x={relationship.labelX} y={relationship.labelY - 13} width={relationship.labelWidth} height="18" rx="5" fill="#ffffff" stroke="#0284c7" />
+            <text x={relationship.labelX + 7} y={relationship.labelY} className="text-[10px] font-semibold" fill="#0284c7">{relationship.labelText}</text>
           </g>
         ))}
       </svg>

@@ -256,6 +256,18 @@ function node(id, lane, row, label, detail, path) {
   return { id, lane, row, label: wrapLabel(label, 30), detail, path };
 }
 
+function sourceFileDetail(filePath) {
+  return baseName(filePath) || filePath || 'unknown source';
+}
+
+function resolveDefinitionPath(item, records) {
+  if (!item?.name) return item;
+  const escapedName = item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const definitionPattern = new RegExp(`\\b(?:export\\s+)?(?:async\\s+)?(?:function|const|let|var)\\s+${escapedName}\\b`);
+  const definition = records.find((record) => definitionPattern.test(record.text));
+  return definition ? { ...item, path: definition.path } : item;
+}
+
 export default function FrontBackEnd({ activeView, diagram, parsed }) {
   const sourceFacts = diagram.sourceFacts || {};
   const records = makeRecords(diagram, parsed, activeView);
@@ -270,30 +282,30 @@ export default function FrontBackEnd({ activeView, diagram, parsed }) {
   const fallbackScores = { frontend: 1, backend: 1 };
   const calls = uniqueBy(
     (sourceFacts.clientCalls?.length ? sourceFacts.clientCalls : perFileCalls.length ? perFileCalls : extractApiCalls({ path: '<diagram>', text }, fallbackScores)),
-    (call) => `${call.path}:${call.method}:${call.key}`
-  ).slice(0, 5);
+    (call) => `${call.path}:${call.method}:${call.key || endpointKey(call.endpoint)}`
+  ).slice(0, 100);
   const consumers = uniqueBy(
     sourceFacts.components?.length ? sourceFacts.components : perFileConsumers.length ? perFileConsumers : extractUiConsumers({ path: '<diagram>', text }, fallbackScores),
     (consumer) => `${consumer.path}:${consumer.name}`
-  ).slice(0, 5);
+  ).slice(0, 20);
   const routes = uniqueBy(
     (sourceFacts.routes?.length ? sourceFacts.routes : perFileRoutes.length ? perFileRoutes : extractBackendRoutes({ path: '<diagram>', text }, fallbackScores)),
-    (route) => `${route.path}:${route.method}:${route.key}`
-  ).slice(0, 5);
+    (route) => `${route.path}:${route.method}:${route.key || endpointKey(route.endpoint)}`
+  ).slice(0, 250);
   const middlewares = uniqueBy(
     sourceFacts.middlewares?.length ? sourceFacts.middlewares : perFileMiddleware.length ? perFileMiddleware : extractMiddlewareNames({ path: '<diagram>', text }, fallbackScores),
     (middleware) => `${middleware.path}:${middleware.name}`
-  ).slice(0, 5);
+  ).filter((middleware) => !/^(next|req|res|request|response|router|app|asyncHandler)$/i.test(middleware.name)).map((middleware) => resolveDefinitionPath(middleware, records)).slice(0, 100);
   const controllers = uniqueBy(
     sourceFacts.controllers?.length ? sourceFacts.controllers : perFileControllers.length ? perFileControllers : extractControllerNames({ path: '<diagram>', text }, fallbackScores),
     (controller) => `${controller.path}:${controller.name}`
-  ).slice(0, 5);
+  ).filter((controller) => !/^(next|req|res|request|response|router|app|asyncHandler)$/i.test(controller.name)).map((controller) => resolveDefinitionPath(controller, records)).slice(0, 250);
   const dataStores = uniqueBy(
     sourceFacts.models?.length ? sourceFacts.models : perFileDataStores.length ? perFileDataStores : extractDataStoreNames({ path: '<diagram>', text }, fallbackScores),
     (store) => `${store.path}:${store.name}`
-  ).slice(0, 5);
+  ).slice(0, 40);
   const matchedCalls = calls.filter((call) => routes.some((route) => isEndpointMatch(call.endpoint, route.endpoint)));
-  const endpointItems = (matchedCalls.length ? matchedCalls : calls.length ? calls : routes).slice(0, 5);
+  const endpointItems = (routes.length ? routes : matchedCalls.length ? matchedCalls : calls).slice(0, 250);
 
   const paths = records.map((record) => record.path);
   const frontendPaths = uniqueBy(scored
@@ -340,46 +352,74 @@ export default function FrontBackEnd({ activeView, diagram, parsed }) {
   const controllerFiles = uniqueBy([...controllerPaths, ...controllers.map((controller) => controller.path), ...fallbackControllers], (path) => path).slice(0, 5);
 
   const clientNodes = consumers.length
-    ? consumers.map((item, index) => node(`client-${index}`, 'client', index, item.name, item.detail, item.path))
+    ? consumers.map((item, index) => node(`client-${index}`, 'client', index, item.name, sourceFileDetail(item.path), item.path))
     : clients.map((path, index) => {
       const call = calls.find((item) => item.path === path);
       return node(`client-${index}`, 'client', index, call ? serviceFunctionFromCall(call) : baseName(path).replace(/\.[cm]?[jt]sx?$/i, ''), call ? `fetches ${methodLabel(call.method, call.endpoint)}` : pathDetail(path), path);
     });
   const routeNodes = endpointItems.length
-    ? endpointItems.map((item, index) => node(`route-${index}`, 'route', index, methodLabel(item.method, item.endpoint), labelFromPath(item.path, 'route method'), item.path))
+    ? endpointItems.map((item, index) => node(`route-${index}`, 'route', index, methodLabel(item.method, item.endpoint), sourceFileDetail(item.path), item.path))
     : routeFiles.slice(0, 3).map((path, index) => node(`route-${index}`, 'route', index, baseName(path), labelFromPath(path, pathDetail(path)), path));
   const middlewareNodes = middlewares.length
-    ? middlewares.map((item, index) => node(`middleware-${index}`, 'middleware', index, item.name, pathDetail(item.path), item.path))
+    ? middlewares.map((item, index) => node(`middleware-${index}`, 'middleware', index, item.name, sourceFileDetail(item.path), item.path))
     : middlewareFiles.map((path, index) => node(`middleware-${index}`, 'middleware', index, baseName(path), labelFromPath(path, pathDetail(path)), path));
   const controllerNodes = controllers.length
-    ? controllers.map((item, index) => node(`controller-${index}`, 'controller', index, item.name, pathDetail(item.path), item.path))
+    ? controllers.map((item, index) => node(`controller-${index}`, 'controller', index, item.name, sourceFileDetail(item.path), item.path))
     : controllerFiles.map((path, index) => node(`controller-${index}`, 'controller', index, baseName(path), labelFromPath(path, pathDetail(path)), path));
   const dataFiles = uniqueBy([...dataPaths, ...dataStores.map((store) => store.path), ...fallbackData], (path) => path).slice(0, 5);
+  const occupiedDataRows = new Set();
+  const dataRowByName = new Map(dataStores.map((store, fallbackIndex) => {
+    const storeKey = `${store.path}:${store.name}`;
+    const routeIndex = endpointItems.findIndex((route) => (route.dataStores || []).some((item) => `${item.path}:${item.name}` === storeKey));
+    let row = routeIndex >= 0 ? routeIndex : fallbackIndex;
+    while (occupiedDataRows.has(row)) row += 1;
+    occupiedDataRows.add(row);
+    return [storeKey, row];
+  }));
   const dataNodes = dataStores.length
-    ? dataStores.map((item, index) => node(`data-${index}`, 'data', index, item.name, pathDetail(item.path), item.path))
+    ? dataStores.map((item, index) => node(`data-${index}`, 'data', dataRowByName.get(`${item.path}:${item.name}`) ?? index, item.name, sourceFileDetail(item.path), item.path))
     : dataFiles.map((path, index) => node(`data-${index}`, 'data', index, baseName(path).replace(/\.(model|schema)?\.?[cm]?[jt]sx?$/i, ''), pathDetail(path), path));
   const lanes = [
     { id: 'client', label: 'UI / Fetch', x: 50, color: '#0284c7', tint: '#f0f9ff' },
     { id: 'route', label: 'Route Method', x: 380, color: '#7c3aed', tint: '#f5f3ff' },
     { id: 'middleware', label: 'Middleware', x: 710, color: '#ca8a04', tint: '#fefce8' },
-    { id: 'controller', label: 'Controller', x: 1040, color: '#059669', tint: '#ecfdf5' },
+    { id: 'controller', label: controllers.some((item) => item.inline) ? 'Route Handler / Controller' : 'Controller', x: 1040, color: '#dc2626', tint: '#fef2f2' },
     { id: 'data', label: 'Data Store', x: 1370, color: '#0f766e', tint: '#f0fdfa' },
   ];
   const nodes = [...clientNodes, ...routeNodes, ...middlewareNodes, ...controllerNodes, ...dataNodes];
   const rowCount = Math.max(clientNodes.length, routeNodes.length, middlewareNodes.length, controllerNodes.length, dataNodes.length, 1);
   const rowNode = (items, index) => items[Math.min(index, items.length - 1)]?.id;
-  const forwardEdges = Array.from({ length: rowCount }, (_, index) => [
-    [rowNode(clientNodes, index), rowNode(routeNodes, index), 'fetch'],
-    [rowNode(routeNodes, index), rowNode(middlewareNodes, index), 'validates'],
-    [rowNode(middlewareNodes, index), rowNode(controllerNodes, index), 'next'],
-    [rowNode(controllerNodes, index), rowNode(dataNodes, index), 'queries'],
-    [rowNode(dataNodes, index), rowNode(controllerNodes, index), 'data'],
-  ]).flat();
+  const middlewareNodeByName = new Map(middlewares.map((item, index) => [`${item.path}:${item.name}`, middlewareNodes[index]?.id]));
+  const controllerNodeByName = new Map(controllers.map((item, index) => [item.routeKey || `${item.path}:${item.name}`, controllerNodes[index]?.id]));
+  const dataNodeByName = new Map(dataStores.map((item, index) => [`${item.path}:${item.name}`, dataNodes[index]?.id]));
+  const requestEdges = endpointItems.flatMap((route, index) => {
+    const routeNode = routeNodes[index]?.id;
+    const clientNode = rowNode(clientNodes, index);
+    const middlewareRefs = route.middlewareFunctions?.length
+      ? route.middlewareFunctions
+      : (route.middleware || []).map((name) => middlewares.find((item) => item.name === name)).filter(Boolean);
+    const middlewareChain = middlewareRefs.map((item) => middlewareNodeByName.get(`${item.path}:${item.name}`)).filter(Boolean);
+    const controllerNode = controllerNodeByName.get(route.routeKey || `${route.handlerPath || route.path}:${route.handler}`) || rowNode(controllerNodes, index);
+    const chain = [routeNode, ...middlewareChain, controllerNode].filter(Boolean);
+    return [
+      clientNode && routeNode ? [clientNode, routeNode, 'fetch'] : null,
+      ...chain.slice(0, -1).map((from, chainIndex) => [from, chain[chainIndex + 1], chainIndex === 0 && middlewareChain.length ? 'uses' : 'passes request']),
+    ].filter(Boolean);
+  });
+  const dataEdges = endpointItems.flatMap((route, index) => {
+    const controllerNode = controllerNodeByName.get(route.routeKey || `${route.handlerPath || route.path}:${route.handler}`) || rowNode(controllerNodes, index);
+    return (route.dataStores || []).flatMap((store) => {
+      const dataNode = dataNodeByName.get(`${store.path}:${store.name}`);
+      return dataNode && controllerNode
+        ? [[controllerNode, dataNode, 'queries'], [dataNode, controllerNode, 'data']]
+        : [];
+    });
+  });
   const responseEdges = Array.from({ length: rowCount }, (_, index) => [
     [rowNode(controllerNodes, index), rowNode(routeNodes, index), 'res.json'],
     [rowNode(routeNodes, index), rowNode(clientNodes, index), 'JSON'],
   ]).flat();
-  const edges = [...forwardEdges, ...responseEdges].filter(([from, to]) => from && to);
+  const edges = [...requestEdges, ...dataEdges, ...responseEdges].filter(([from, to]) => from && to);
 
   return <SimpleFlowSvg title="front-backend-diagram" lanes={lanes} nodes={nodes} edges={edges} height={Math.max(320, 130 + rowCount * 84)} />;
 }

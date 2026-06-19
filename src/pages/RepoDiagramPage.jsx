@@ -55,11 +55,7 @@ export default function RepoDiagramPage() {
     if (!hasBackend && !hasFrontend) {
       const hasPackageJson = paths.some(p => p.endsWith('package.json'));
       const hasSrc = paths.some(p => p.includes('src/'));
-      if (hasPackageJson && hasSrc) {
-        // Simple heuristic: if it's just one package.json and src, it's likely just one part.
-        // Let's guess it's a frontend if it has vite/react/etc or backend if it has express/node
-        return 'backend'; // Default to suggesting backend for now
-      }
+      if (hasPackageJson && hasSrc) return null;
     }
 
     if (hasBackend && !hasFrontend) return 'frontend';
@@ -104,7 +100,7 @@ export default function RepoDiagramPage() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-blue-700">Repository diagram workspace</p>
           <h1 className="truncate text-3xl font-semibold tracking-normal text-slate-950" id="page-title">{pageTitle}</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            Generate folder, system, frontend/backend, API, and ER diagrams from one repo or a frontend/backend pair.
+            Generate folder, frontend/backend, and ER diagrams from one repo or a frontend/backend pair.
           </p>
         </div>
         <RepoUrlForm isSubmitting={isSubmitting} onSubmit={handleSubmit} missingPart={missingPart} primaryUrl={repoUrls[0]} />

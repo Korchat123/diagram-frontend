@@ -1,3 +1,4 @@
+import { Maximize2, Minus, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { allPaths, baseName, normalizePath, wrapLabel } from './diagramData.js';
 
@@ -20,6 +21,7 @@ function createTreeNode(name, path = '', kind = 'dir', depth = 0) {
     kind,
     depth,
     children: new Map(),
+    sourcePaths: new Set(),
   };
 }
 
@@ -64,12 +66,15 @@ function buildTree(paths, title) {
     const parts = stripAreaWrapper(compactRepoParts(path.split('/').filter(Boolean)), area);
     if (parts.length === 0) continue;
 
+    root.sourcePaths.add(path);
     let current = areaNodes[area];
+    current.sourcePaths.add(path);
     parts.slice(0, 4).forEach((part, index) => {
       const childPath = `${area}/${parts.slice(0, index + 1).join('/')}`;
       const kind = index === parts.length - 1 && isFilePart(part) ? 'file' : 'dir';
       if (!current.children.has(part)) current.children.set(part, createTreeNode(part, childPath, kind, index + 2));
       current = current.children.get(part);
+      current.sourcePaths.add(path);
     });
   }
 
@@ -106,30 +111,29 @@ function layoutTree(root) {
     childIdsByParent.get(fromId).push(toId);
   }
 
-  const siblingGap = 34;
-  const rowGap = 84;
-  const columnGap = 260;
+  const siblingGap = 18;
+  const columnGap = 230;
   const nodeWidth = 190;
   const nodeHeight = 54;
 
   function measure(id) {
     const children = childIdsByParent.get(id) || [];
-    if (children.length === 0) return nodeWidth;
-    const childWidth = children.reduce((sum, childId, index) => (
+    if (children.length === 0) return nodeHeight;
+    const childHeight = children.reduce((sum, childId, index) => (
       sum + measure(childId) + (index === 0 ? 0 : siblingGap)
     ), 0);
-    return Math.max(nodeWidth, childWidth);
+    return Math.max(nodeHeight, childHeight);
   }
 
   const positioned = new Map();
   function place(id, left) {
     const item = itemById.get(id);
-    const width = measure(id);
+    const subtreeHeight = measure(id);
     const children = childIdsByParent.get(id) || [];
     positioned.set(id, {
       ...item,
       x: 36 + item.depth * columnGap,
-      y: 86 + left + (width - nodeHeight) / 2,
+      y: 86 + left + (subtreeHeight - nodeHeight) / 2,
       width: nodeWidth,
       height: nodeHeight,
     });
@@ -160,6 +164,7 @@ function layoutTree(root) {
     height: Math.max(420, bottomEdge + 36, 156 + (maxDepth + 1) * 12),
     nodeWidth,
     nodeHeight,
+    columnGap,
   };
 }
 
@@ -197,6 +202,8 @@ function nodeColors(node) {
 
 export default function FolderDiagram({ diagram, parsed }) {
   const [selectedArea, setSelectedArea] = useState('all');
+  const [zoom, setZoom] = useState(1);
+  const [hoveredNodeId, setHoveredNodeId] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragState = useRef({ pointerId: null, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
   const scrollerRef = useRef(null);
@@ -217,6 +224,15 @@ export default function FolderDiagram({ diagram, parsed }) {
   }
 
   const layout = layoutTree(tree);
+  const hoveredItem = layout.nodes.find((item) => item.node.id === hoveredNodeId);
+  const hoveredPaths = hoveredItem ? [...hoveredItem.node.sourcePaths] : [];
+  const relatedNodeIds = new Set([hoveredNodeId]);
+  if (hoveredNodeId) {
+    layout.edges.forEach(([fromId, toId]) => {
+      if (fromId === hoveredNodeId) relatedNodeIds.add(toId);
+      if (toId === hoveredNodeId) relatedNodeIds.add(fromId);
+    });
+  }
   const buttons = [
     { id: 'all', label: 'All' },
     ...availableAreas.map((area) => ({
@@ -257,28 +273,76 @@ export default function FolderDiagram({ diagram, parsed }) {
     <div className="rounded-lg border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-3">
         <div className="text-sm font-semibold text-slate-800">Folder tree</div>
-        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-1" role="tablist" aria-label="Folder tree branch">
-          {buttons.map((button) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-1" role="group" aria-label="Folder tree zoom">
             <button
-              className={`rounded-md px-3 py-1.5 text-sm font-semibold transition ${activeArea === button.id ? 'bg-white text-blue-800 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white/70'}`}
-              key={button.id}
+              aria-label="Zoom out"
+              className="grid h-8 w-8 place-items-center rounded-md text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={zoom <= 0.5}
               type="button"
-              onClick={() => setSelectedArea(button.id)}
+              onClick={() => setZoom((current) => Math.max(0.5, Number((current - 0.25).toFixed(2))))}
             >
-              {button.label}
+              <Minus className="h-4 w-4" aria-hidden="true" />
             </button>
-          ))}
+            <button
+              aria-label="Fit all nodes"
+              className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-slate-700 transition hover:bg-white"
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                scrollerRef.current?.scrollTo({ left: 0, top: 0 });
+              }}
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              aria-label="Zoom in"
+              className="grid h-8 w-8 place-items-center rounded-md text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={zoom >= 3}
+              type="button"
+              onClick={() => setZoom((current) => Math.min(3, Number((current + 0.25).toFixed(2))))}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-1" role="tablist" aria-label="Folder tree branch">
+            {buttons.map((button) => (
+              <button
+                className={`rounded-md px-3 py-1.5 text-sm font-semibold transition ${activeArea === button.id ? 'bg-white text-blue-800 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white/70'}`}
+                key={button.id}
+                type="button"
+                onClick={() => setSelectedArea(button.id)}
+              >
+                {button.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       <div
-        className={`overflow-auto ${isDragging ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
+        className={`relative overflow-auto ${isDragging ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
         onPointerCancel={stopDragging}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={stopDragging}
         ref={scrollerRef}
       >
-      <svg className="block min-w-full" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} role="img" aria-label="folder-tree-diagram">
+      {hoveredItem ? (
+        <div className="pointer-events-none sticky left-3 top-3 z-20 h-0 w-fit max-w-[calc(100%-1.5rem)]">
+          <div className="rounded-md border border-slate-300 bg-white/95 px-3 py-2 font-mono text-xs text-slate-800 shadow-md">
+            {hoveredPaths[0] || hoveredItem.node.path}
+            {hoveredPaths.length > 1 ? ` (+${hoveredPaths.length - 1} related paths)` : ''}
+          </div>
+        </div>
+      ) : null}
+      <svg
+        className="block"
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        role="img"
+        aria-label="folder-tree-diagram"
+        style={{ width: `${zoom * 100}%`, height: 'auto', aspectRatio: `${layout.width} / ${layout.height}` }}
+      >
         <defs>
           <filter id="folder-tree-shadow" x="-12%" y="-18%" width="124%" height="140%">
             <feDropShadow dx="0" dy="4" stdDeviation="3" floodColor="#0f172a" floodOpacity="0.10" />
@@ -289,10 +353,10 @@ export default function FolderDiagram({ diagram, parsed }) {
         <text x="36" y="64" className="fill-slate-500 text-[12px]">Each vertical band is one folder depth level.</text>
 
         {[...new Set(layout.nodes.map((item) => item.depth))].map((depth) => {
-          const x = 24 + depth * 260;
+          const x = 24 + depth * layout.columnGap;
           return (
             <g key={`level-${depth}`}>
-              <rect x={x} y="76" width="226" height={layout.height - 96} rx="8" fill={depth % 2 === 0 ? '#ffffff' : '#f1f5f9'} stroke="#e2e8f0" />
+              <rect x={x} y="76" width={layout.columnGap - 24} height={layout.height - 96} rx="8" fill={depth % 2 === 0 ? '#ffffff' : '#f1f5f9'} stroke="#e2e8f0" />
               <text x={x + 12} y="94" className="fill-slate-400 text-[10px] font-semibold">Level {depth + 1}</text>
             </g>
           );
@@ -316,7 +380,10 @@ export default function FolderDiagram({ diagram, parsed }) {
           const color = branchColor(parent.node.name, branchIndex);
 
           return (
-            <g key={`edge-parent-${fromId}`}>
+            <g
+              key={`edge-parent-${fromId}`}
+              style={{ opacity: hoveredNodeId && fromId !== hoveredNodeId && !children.some((child) => child.node.id === hoveredNodeId) ? 0.12 : 1, transition: 'opacity 160ms ease' }}
+            >
               <line x1={parentX} x2={trunkX} y1={parentY} y2={parentY} stroke={color} strokeWidth="2.2" />
               {children.length > 1 ? <line x1={trunkX} x2={trunkX} y1={topY} y2={bottomY} stroke={color} strokeWidth="2.2" /> : null}
               {children.map((child, index) => {
@@ -331,7 +398,13 @@ export default function FolderDiagram({ diagram, parsed }) {
           const colors = nodeColors(item.node);
           const accent = nodeAccent(item, layout.edges, layout.nodes);
           return (
-            <g key={item.node.id}>
+            <g
+              key={item.node.id}
+              onMouseEnter={() => setHoveredNodeId(item.node.id)}
+              onMouseLeave={() => setHoveredNodeId(null)}
+              style={{ opacity: hoveredNodeId && !relatedNodeIds.has(item.node.id) ? 0.18 : 1, transition: 'opacity 160ms ease' }}
+            >
+              <title>{[...item.node.sourcePaths][0] || item.node.path}</title>
               <rect x={item.x} y={item.y} width={layout.nodeWidth} height={layout.nodeHeight} rx="8" fill={colors.fill} stroke={colors.stroke} strokeWidth="1.6" filter="url(#folder-tree-shadow)" />
               <rect x={item.x} y={item.y} width="6" height={layout.nodeHeight} rx="3" fill={accent} />
               <text x={item.x + 16} y={item.y + 24} className="text-[13px] font-semibold" fill={colors.text}>{wrapLabel(item.node.name, 24)}</text>
