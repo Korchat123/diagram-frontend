@@ -69,7 +69,7 @@ function buildTree(paths, title) {
     root.sourcePaths.add(path);
     let current = areaNodes[area];
     current.sourcePaths.add(path);
-    parts.slice(0, 4).forEach((part, index) => {
+    parts.forEach((part, index) => {
       const childPath = `${area}/${parts.slice(0, index + 1).join('/')}`;
       const kind = index === parts.length - 1 && isFilePart(part) ? 'file' : 'dir';
       if (!current.children.has(part)) current.children.set(part, createTreeNode(part, childPath, kind, index + 2));
@@ -85,16 +85,16 @@ function buildTree(paths, title) {
   return root;
 }
 
-function collectVisibleNodes(root, maxChildrenPerNode = 8) {
+function collectVisibleNodes(root) {
   const nodes = [{ node: root, depth: 0, parent: null, order: 0 }];
   const edges = [];
 
   function visit(parentNode, depth, parentId) {
-    const children = sortedChildren(parentNode).slice(0, maxChildrenPerNode);
+    const children = sortedChildren(parentNode);
     children.forEach((child, index) => {
       nodes.push({ node: child, depth, parent: parentId, order: index });
       edges.push([parentId, child.id]);
-      if (child.kind === 'dir' && depth < 5) visit(child, depth + 1, child.id);
+      if (child.kind === 'dir') visit(child, depth + 1, child.id);
     });
   }
 
@@ -204,6 +204,7 @@ export default function FolderDiagram({ diagram, parsed }) {
   const [selectedArea, setSelectedArea] = useState('all');
   const [zoom, setZoom] = useState(1);
   const [hoveredNodeId, setHoveredNodeId] = useState(null);
+  const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragState = useRef({ pointerId: null, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
   const scrollerRef = useRef(null);
@@ -224,13 +225,14 @@ export default function FolderDiagram({ diagram, parsed }) {
   }
 
   const layout = layoutTree(tree);
-  const hoveredItem = layout.nodes.find((item) => item.node.id === hoveredNodeId);
-  const hoveredPaths = hoveredItem ? [...hoveredItem.node.sourcePaths] : [];
-  const relatedNodeIds = new Set([hoveredNodeId]);
-  if (hoveredNodeId) {
+  const focusedNodeId = hoveredNodeId || selectedNodeId;
+  const focusedItem = layout.nodes.find((item) => item.node.id === focusedNodeId);
+  const focusedPaths = focusedItem ? [...focusedItem.node.sourcePaths] : [];
+  const relatedNodeIds = new Set([focusedNodeId]);
+  if (focusedNodeId) {
     layout.edges.forEach(([fromId, toId]) => {
-      if (fromId === hoveredNodeId) relatedNodeIds.add(toId);
-      if (toId === hoveredNodeId) relatedNodeIds.add(fromId);
+      if (fromId === focusedNodeId) relatedNodeIds.add(toId);
+      if (toId === focusedNodeId) relatedNodeIds.add(fromId);
     });
   }
   const buttons = [
@@ -312,7 +314,11 @@ export default function FolderDiagram({ diagram, parsed }) {
                 className={`rounded-md px-3 py-1.5 text-sm font-semibold transition ${activeArea === button.id ? 'bg-white text-blue-800 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:bg-white/70'}`}
                 key={button.id}
                 type="button"
-                onClick={() => setSelectedArea(button.id)}
+                onClick={() => {
+                  setSelectedArea(button.id);
+                  setSelectedNodeId(null);
+                  setHoveredNodeId(null);
+                }}
               >
                 {button.label}
               </button>
@@ -328,11 +334,11 @@ export default function FolderDiagram({ diagram, parsed }) {
         onPointerUp={stopDragging}
         ref={scrollerRef}
       >
-      {hoveredItem ? (
+      {focusedItem ? (
         <div className="pointer-events-none sticky left-3 top-3 z-20 h-0 w-fit max-w-[calc(100%-1.5rem)]">
           <div className="rounded-md border border-slate-300 bg-white/95 px-3 py-2 font-mono text-xs text-slate-800 shadow-md">
-            {hoveredPaths[0] || hoveredItem.node.path}
-            {hoveredPaths.length > 1 ? ` (+${hoveredPaths.length - 1} related paths)` : ''}
+            {focusedPaths[0] || focusedItem.node.path}
+            {focusedPaths.length > 1 ? ` (+${focusedPaths.length - 1} related paths)` : ''}
           </div>
         </div>
       ) : null}
@@ -341,6 +347,7 @@ export default function FolderDiagram({ diagram, parsed }) {
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         role="img"
         aria-label="folder-tree-diagram"
+        onClick={() => setSelectedNodeId(null)}
         style={{ width: `${zoom * 100}%`, height: 'auto', aspectRatio: `${layout.width} / ${layout.height}` }}
       >
         <defs>
@@ -382,7 +389,7 @@ export default function FolderDiagram({ diagram, parsed }) {
           return (
             <g
               key={`edge-parent-${fromId}`}
-              style={{ opacity: hoveredNodeId && fromId !== hoveredNodeId && !children.some((child) => child.node.id === hoveredNodeId) ? 0.12 : 1, transition: 'opacity 160ms ease' }}
+              style={{ opacity: focusedNodeId && fromId !== focusedNodeId && !children.some((child) => child.node.id === focusedNodeId) ? 0.12 : 1, transition: 'opacity 160ms ease' }}
             >
               <line x1={parentX} x2={trunkX} y1={parentY} y2={parentY} stroke={color} strokeWidth="2.2" />
               {children.length > 1 ? <line x1={trunkX} x2={trunkX} y1={topY} y2={bottomY} stroke={color} strokeWidth="2.2" /> : null}
@@ -399,16 +406,21 @@ export default function FolderDiagram({ diagram, parsed }) {
           const accent = nodeAccent(item, layout.edges, layout.nodes);
           return (
             <g
+              className={`folder-tree-node folder-tree-node--${item.node.kind}`}
               key={item.node.id}
               onMouseEnter={() => setHoveredNodeId(item.node.id)}
               onMouseLeave={() => setHoveredNodeId(null)}
-              style={{ opacity: hoveredNodeId && !relatedNodeIds.has(item.node.id) ? 0.18 : 1, transition: 'opacity 160ms ease' }}
+              onClick={(event) => {
+                event.stopPropagation();
+                setSelectedNodeId(item.node.id);
+              }}
+              style={{ cursor: 'pointer', opacity: focusedNodeId && !relatedNodeIds.has(item.node.id) ? 0.18 : 1, transition: 'opacity 160ms ease' }}
             >
               <title>{[...item.node.sourcePaths][0] || item.node.path}</title>
-              <rect x={item.x} y={item.y} width={layout.nodeWidth} height={layout.nodeHeight} rx="8" fill={colors.fill} stroke={colors.stroke} strokeWidth="1.6" filter="url(#folder-tree-shadow)" />
+              <rect className="folder-node-surface" x={item.x} y={item.y} width={layout.nodeWidth} height={layout.nodeHeight} rx="8" fill={colors.fill} stroke={colors.stroke} strokeWidth={selectedNodeId === item.node.id ? 3.2 : 1.6} filter="url(#folder-tree-shadow)" />
               <rect x={item.x} y={item.y} width="6" height={layout.nodeHeight} rx="3" fill={accent} />
-              <text x={item.x + 16} y={item.y + 24} className="text-[13px] font-semibold" fill={colors.text}>{wrapLabel(item.node.name, 24)}</text>
-              <text x={item.x + 16} y={item.y + 42} className="fill-slate-500 text-[10px]">{item.node.kind === 'dir' ? 'folder node' : 'file node'}</text>
+              <text x={item.x + 16} y={item.y + 24} className="folder-node-title text-[13px] font-semibold" fill={colors.text}>{wrapLabel(item.node.name, 24)}</text>
+              <text x={item.x + 16} y={item.y + 42} className="folder-node-kind fill-slate-500 text-[10px]">{item.node.kind === 'dir' ? 'folder node' : 'file node'}</text>
             </g>
           );
         })}

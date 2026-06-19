@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import DiagramViewer from '../components/DiagramViewer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
+import LoadingOverlay from '../components/LoadingOverlay.jsx';
 import RepoUrlForm from '../components/RepoUrlForm.jsx';
 import StatusMessage from '../components/StatusMessage.jsx';
 import { requestRepoDiagrams } from '../services/diagramService.js';
@@ -10,6 +11,7 @@ export default function RepoDiagramPage() {
   const [repoUrls, setRepoUrls] = useState([]);
   const [status, setStatus] = useState({ type: 'idle', message: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loadingSourceCount, setLoadingSourceCount] = useState(1);
   const [missingPart, setMissingPart] = useState(null); // 'frontend' or 'backend'
 
   const hasDiagrams = diagrams.length > 0;
@@ -65,6 +67,7 @@ export default function RepoDiagramPage() {
 
   async function handleSubmit(nextRepoUrl, secondaryUrl = null) {
     const urls = [nextRepoUrl, secondaryUrl].filter(Boolean);
+    setLoadingSourceCount(Math.max(urls.length, 1));
     setIsSubmitting(true);
     setStatus({ type: 'loading', message: 'Generating diagrams and Markdown.' });
 
@@ -94,7 +97,8 @@ export default function RepoDiagramPage() {
 
   return (
     <main className="min-h-screen bg-slate-100">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 py-8">
+      {isSubmitting ? <LoadingOverlay sourceCount={loadingSourceCount} /> : null}
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-5 pb-8 pt-20">
       <section className="grid items-end gap-5 border-b border-slate-300 pb-6 lg:grid-cols-[minmax(240px,1fr)_minmax(400px,680px)]" aria-labelledby="page-title">
         <div className="min-w-0">
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-blue-700">Repository diagram workspace</p>

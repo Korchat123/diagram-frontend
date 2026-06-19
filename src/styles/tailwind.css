@@ -3,3 +3,206 @@
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
 }
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body,
+.bg-white,
+.bg-slate-50,
+.bg-slate-100 {
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.dark body,
+.dark .bg-slate-100 {
+  background-color: #020617;
+}
+
+.dark .bg-white {
+  background-color: #0f172a;
+}
+
+.dark .bg-slate-50 {
+  background-color: #111827;
+}
+
+.dark .bg-slate-950 {
+  background-color: #020617;
+}
+
+.dark .bg-slate-200,
+.dark .bg-slate-300 {
+  background-color: #334155;
+}
+
+.dark .border-slate-200,
+.dark .border-slate-300 {
+  border-color: #334155;
+}
+
+.dark .text-slate-950,
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #f8fafc;
+}
+
+.dark .text-slate-700,
+.dark .text-slate-600 {
+  color: #cbd5e1;
+}
+
+.dark .text-slate-500,
+.dark .text-slate-400 {
+  color: #94a3b8;
+}
+
+.dark .ring-slate-200,
+.dark .ring-slate-300 {
+  --tw-ring-color: #334155;
+}
+
+.dark .hover\:bg-white\/70:hover,
+.dark .hover\:bg-white:hover,
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover {
+  background-color: #1e293b;
+}
+
+.dark input,
+.dark textarea {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+.dark .bg-blue-50 { background-color: #172554; }
+.dark .bg-emerald-50 { background-color: #052e2b; }
+.dark .bg-red-50 { background-color: #450a0a; }
+.dark .bg-sky-50 { background-color: #082f49; }
+.dark .text-blue-800, .dark .text-blue-700 { color: #93c5fd; }
+.dark .text-emerald-800 { color: #6ee7b7; }
+.dark .text-red-800, .dark .text-red-700 { color: #fca5a5; }
+.dark .text-sky-800 { color: #7dd3fc; }
+.dark .border-blue-200 { border-color: #1d4ed8; }
+.dark .border-emerald-200 { border-color: #047857; }
+.dark .border-red-200 { border-color: #b91c1c; }
+.dark .border-sky-200 { border-color: #0369a1; }
+
+.dark svg [fill="#f8fafc"],
+.dark svg [fill="#ffffff"] {
+  fill: #0f172a;
+}
+
+.dark svg [fill="#f1f5f9"] {
+  fill: #111827;
+}
+
+.dark svg [fill="#f0f9ff"] { fill: #082f49; }
+.dark svg [fill="#f5f3ff"] { fill: #2e1065; }
+.dark svg [fill="#fefce8"] { fill: #422006; }
+.dark svg [fill="#fef2f2"] { fill: #450a0a; }
+.dark svg [fill="#f0fdfa"] { fill: #042f2e; }
+
+.dark svg [stroke="#e2e8f0"] {
+  stroke: #334155;
+}
+
+.dark svg .fill-slate-950,
+.dark svg .fill-slate-900,
+.dark svg .fill-slate-800 {
+  fill: #f8fafc;
+}
+
+.dark svg .fill-slate-700,
+.dark svg .fill-slate-600,
+.dark svg .fill-slate-500,
+.dark svg .fill-slate-400 {
+  fill: #cbd5e1;
+}
+
+/* Dark-mode accent: replace the light theme's blue with neon pink. */
+.dark .bg-blue-700,
+.dark .bg-blue-600,
+.dark .bg-blue-800 {
+  background-color: #ec4899;
+  box-shadow: 0 0 16px rgb(236 72 153 / 0.28);
+}
+
+.dark .bg-blue-200 {
+  background-color: #f9a8d4;
+}
+
+.dark .bg-blue-50 {
+  background-color: #500724;
+}
+
+.dark .text-blue-800,
+.dark .text-blue-700 {
+  color: #f9a8d4;
+}
+
+.dark .border-blue-500,
+.dark .border-blue-200 {
+  border-color: #f472b6;
+}
+
+.dark .ring-blue-100 {
+  --tw-ring-color: rgb(244 114 182 / 0.35);
+}
+
+.dark .hover\:bg-blue-800:hover {
+  background-color: #db2777;
+}
+
+.dark .focus-within\:border-blue-500:focus-within {
+  border-color: #f472b6;
+}
+
+.dark .focus-within\:ring-blue-100:focus-within {
+  --tw-ring-color: rgb(244 114 182 / 0.35);
+}
+
+.dark .focus-visible\:outline-blue-600:focus-visible {
+  outline-color: #f472b6;
+}
+
+.dark svg [fill="#2563eb"],
+.dark svg [fill="#0284c7"] {
+  fill: #ec4899;
+}
+
+.dark svg [stroke="#2563eb"],
+.dark svg [stroke="#0284c7"] {
+  stroke: #ec4899;
+}
+
+.dark svg [fill="#1e3a8a"] {
+  fill: #f9a8d4;
+}
+
+.dark svg [fill="#eff6ff"],
+.dark svg [fill="#f0f9ff"] {
+  fill: #500724;
+}
+
+.dark svg[aria-label="folder-tree-diagram"] .folder-tree-node--file .folder-node-title,
+.dark svg[aria-label="folder-tree-diagram"] .folder-tree-node--file .folder-node-kind {
+  fill: #ffffff;
+}
+
+.dark svg[aria-label="folder-tree-diagram"] .folder-tree-node--dir .folder-node-surface {
+  fill: #172554;
+}
+
+.dark svg[aria-label="folder-tree-diagram"] .folder-tree-node--dir .folder-node-title {
+  fill: #dbeafe;
+}
+
+.dark svg[aria-label="folder-tree-diagram"] .folder-tree-node--dir .folder-node-kind {
+  fill: #93c5fd;
+}
